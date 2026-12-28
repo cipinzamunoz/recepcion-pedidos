@@ -71,6 +71,12 @@ dialog::backdrop{background:#0008}
     <p class="mut">Todo se guarda solo en este celular y navegador. Descarga un respaldo seguido: si borras los datos del navegador, se pierde.</p>
     <div class="row"><button id="bResp">Descargar respaldo</button><label class="btn">Restaurar<input type="file" id="fResp" accept=".json"></label></div>
   </div>
+  <div class="card" id="nube" hidden><h2>Respaldo automático en Google</h2>
+    <p class="mut">Pega aquí el enlace de tu script (termina en /exec). No lo compartas.</p>
+    <input id="iUrl" type="url" autocomplete="off" placeholder="https://script.google.com/macros/s/…/exec">
+    <div class="row"><button id="bSync">Guardar y enviar ahora</button></div>
+    <p class="mut" id="nubeMsg" role="status"></p>
+  </div>
   <div class="card"><h2>Excel para contabilidad</h2>
     <p class="mut">Incluye los pedidos cerrados: detalle y total por producto.</p>
     <div class="row"><button class="pri" id="bXlsx">Descargar Excel</button></div>
@@ -88,10 +94,11 @@ dialog::backdrop{background:#0008}
 <script>
 const $=id=>document.getElementById(id);
 const KEY='recepcion-v1';
-const nuevoPedido=()=>({nombre:'',fecha:new Date().toISOString().slice(0,10),lineas:[]});
+const nuevoId=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
+const nuevoPedido=()=>({id:nuevoId(),nombre:'',fecha:new Date().toISOString().slice(0,10),lineas:[]});
 let S={cat:{},ean:{},ped:nuevoPedido(),hist:[]};
 try{const g=JSON.parse(localStorage.getItem(KEY));if(g)S=g}catch(e){}
-const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){toast('⚠️ No se pudo guardar. Exporta un respaldo ahora.')}};
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){toast('⚠️ No se pudo guardar. Exporta un respaldo ahora.')}programar()};
 const txt=v=>String(v??'').trim();
 const num=v=>{const n=parseInt(v,10);return n>0?n:0};
 const norm=s=>txt(s).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
@@ -274,6 +281,36 @@ $('fResp').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)
   try{const d=JSON.parse(await f.text());if(!d.cat||!d.ean||!Array.isArray(d.ped?.lineas)||!Array.isArray(d.hist))throw 0;
     if(await confirmar('¿Reemplazar todos los datos de este celular por el respaldo?')){S=d;save();render();toast('Respaldo restaurado')}}
   catch(x){toast('Ese archivo no es un respaldo válido')}};
+
+/* respaldo en Google: el enlace queda solo en este celular */
+const nube={url:'',equipo:nuevoId(),pend:false,ok:''};
+try{Object.assign(nube,JSON.parse(localStorage.getItem(KEY+'-nube')))}catch(e){}
+const guardarNube=()=>{try{localStorage.setItem(KEY+'-nube',JSON.stringify(nube))}catch(e){}};
+let reloj,enviando=false,version=0;
+function estadoNube(err){$('nubeMsg').textContent=!nube.url?'Sin configurar: los datos están solo en este celular.':
+  (err?'⚠️ '+err:nube.pend?'Hay cambios por enviar.':'✓ Todo enviado.')+(nube.ok?' Último envío: '+nube.ok:'');
+  $('nubeMsg').className=err?'bad':'mut'}
+function programar(){if(window.claude)return;version++;nube.pend=true;guardarNube();clearTimeout(reloj);if(nube.url)reloj=setTimeout(enviar,4000);estadoNube()}
+async function enviar(){
+  if(!nube.url||!nube.pend||enviando)return;
+  if(!Object.keys(S.cat).length&&!S.hist.length&&!S.ped.lineas.length)return;
+  enviando=true;const v=version;
+  for(const p of [S.ped,...S.hist])p.id||=nuevoId();
+  try{
+    const r=await fetch(nube.url,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({equipo:nube.equipo,datos:S})});
+    const j=await r.json();if(!j.ok)throw 0;
+    nube.ok=new Date().toLocaleString('es-CL');nube.pend=v!==version;guardarNube();estadoNube();
+  }catch(e){estadoNube('No se pudo enviar. Se reintentará; revisa internet y el enlace.')}
+  enviando=false;
+  if(v!==version){clearTimeout(reloj);reloj=setTimeout(enviar,4000)}
+}
+if(!window.claude){
+  $('nube').hidden=false;$('iUrl').value=nube.url;estadoNube();
+  $('bSync').onclick=()=>{const u=txt($('iUrl').value);
+    if(u&&!/^https:\/\/script\.google\.com\/.+\/exec$/.test(u))return toast('Ese no es un enlace de script que termine en /exec');
+    nube.url=u;nube.pend=true;guardarNube();estadoNube();enviar()};
+  addEventListener('online',enviar);setInterval(enviar,60000);enviar();
+}
 
 /* Excel */
 $('bXlsx').onclick=()=>{
