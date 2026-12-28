@@ -39,7 +39,7 @@ dialog::backdrop{background:#0008}
   <div class="card">
     <h2>1. Cargar factura o pantallazo</h2>
     <label class="btn pri" style="width:100%">📷 Foto o imagen de la factura<input type="file" id="fFac" accept="image/*" multiple></label>
-    <div class="row"><button id="bManual">+ Línea a mano</button><button id="bNuevo">Pedido nuevo</button></div>
+    <div class="row"><button id="bManual">+ Línea a mano</button><button id="bNuevo">Vaciar pedido</button></div>
     <p class="mut" id="facMsg">Saca la foto derecha, con buena luz. Puedes elegir varias páginas.</p>
   </div>
   <div class="card">
@@ -363,7 +363,8 @@ $('buscar').oninput=renderCat;
 $('bProd').onclick=()=>editarProducto('');
 $('bManual').onclick=async()=>{const r=await ask('Nueva línea',[['codigo','Código interno',''],['nombre','Producto',''],['cant','Cantidad facturada','1']]);
   if(!r||(!r.codigo&&!r.nombre))return;linea(r.codigo,r.nombre).esp+=num(r.cant);save();render()};
-$('bNuevo').onclick=async()=>{if(S.ped.lineas.length&&!await confirmar('¿Descartar el pedido actual sin guardarlo?'))return;S.ped=nuevoPedido();save();render()};
+$('bNuevo').onclick=async()=>{if(!S.ped.lineas.length&&!S.ped.nombre)return toast('El pedido ya está vacío. Carga una factura o escanea.');
+  if(!await confirmar('¿Borrar este pedido sin guardarlo? Para guardarlo usa "Cerrar pedido".'))return;S.ped=nuevoPedido();save();render();toast('Pedido vaciado')};
 $('bCerrar').onclick=async()=>{if(!S.ped.lineas.length)return toast('El pedido está vacío');
   const dif=S.ped.lineas.filter(l=>l.rec!==l.esp).length;
   if(!await confirmar(dif?`Hay ${dif} líneas con diferencia. ¿Cerrar igual?`:'Todo cuadra. ¿Cerrar pedido?'))return;
