@@ -1,0 +1,320 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Recepción de pedidos</title>
+<meta name="claude:search" content="Escáner para recibir pedidos en una farmacia desde el celular. Se fotografía la factura, se escanean los códigos de barra y se comparan con lo facturado. Incluye catálogo que asocia códigos de barra a códigos internos.">
+<style>
+:root{--bg:#f4f6f5;--card:#fff;--tx:#15211d;--mut:#5d6b66;--line:#d9e0dd;--ac:#0b6e58;--acx:#fff;--ok:#157a3c;--warn:#9a5b00;--bad:#b3261e}
+@media (prefers-color-scheme:dark){:root{--bg:#101513;--card:#1a211e;--tx:#e8eeeb;--mut:#9aaaa3;--line:#2c3733;--ac:#4fc3a1;--acx:#06231b;--ok:#62d08a;--warn:#f0b45a;--bad:#ff8a80}}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--tx);font:16px/1.4 system-ui,sans-serif}
+main{max-width:640px;margin:0 auto;padding:12px 12px 90px}
+h1{font-size:20px;margin:4px 0 12px}h2{font-size:16px;margin:0 0 8px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px;margin-bottom:12px}
+button,.btn{font:inherit;font-weight:600;border:1px solid var(--line);background:var(--card);color:var(--tx);border-radius:10px;padding:10px 14px;min-height:44px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center}
+.pri{background:var(--ac);color:var(--acx);border-color:var(--ac)}
+input,select{font:inherit;width:100%;min-height:44px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--tx)}
+input[type=file]{display:none}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}.row>*{flex:1;min-width:0}
+.mut{color:var(--mut);font-size:14px}
+.item{border-top:1px solid var(--line);padding:10px 0;display:flex;gap:8px;align-items:center}
+.item>div:first-child{flex:1;min-width:0;overflow-wrap:anywhere}
+.item input{width:72px;text-align:center}#lineas .item{flex-wrap:wrap}#lineas .item>div:first-child{flex-basis:100%}#lineas .item label{flex:1}#lineas .item label input{width:100%}
+.ok{color:var(--ok)}.warn{color:var(--warn)}.bad{color:var(--bad)}
+video{width:100%;border-radius:10px;background:#000;max-height:45vh;object-fit:cover}
+nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:var(--card);border-top:1px solid var(--line);padding:6px;gap:6px}
+nav button{flex:1;border:0}nav button[aria-current=true]{background:var(--ac);color:var(--acx)}
+dialog{border:1px solid var(--line);border-radius:14px;background:var(--card);color:var(--tx);width:min(94vw,520px);padding:14px;max-height:85vh}
+dialog::backdrop{background:#0008}
+#toast{position:fixed;left:12px;right:12px;bottom:72px;background:var(--tx);color:var(--bg);padding:10px 14px;border-radius:10px;text-align:center;z-index:9}
+</style>
+</head>
+<body>
+<main>
+<h1>Recepción de pedidos</h1>
+
+<section id="v-rec">
+  <div class="card">
+    <h2>1. Cargar factura o pantallazo</h2>
+    <label class="btn pri" style="width:100%">📷 Foto o imagen de la factura<input type="file" id="fFac" accept="image/*" multiple></label>
+    <div class="row"><button id="bManual">+ Línea a mano</button><button id="bNuevo">Pedido nuevo</button></div>
+    <p class="mut" id="facMsg">Saca la foto derecha, con buena luz. Puedes elegir varias páginas.</p>
+  </div>
+  <div class="card">
+    <h2>2. Escanear lo que llega</h2>
+    <video id="vid" playsinline muted hidden></video>
+    <div class="row"><button class="pri" id="bCam">Abrir cámara</button><label class="btn">Foto del código<input type="file" id="fCod" accept="image/*" capture="environment"></label></div>
+    <form class="row" id="fMan"><input id="iCod" inputmode="numeric" autocomplete="off" placeholder="Código de barra o interno"><button style="flex:0 0 auto">OK</button></form>
+    <div class="row"><label class="mut">Unidades por lectura<input id="iMult" type="number" min="1" value="1"></label></div>
+  </div>
+  <div class="card">
+    <h2>3. Revisar <span class="mut" id="resumen"></span></h2>
+    <input id="pedNom" placeholder="N° de factura o nombre del pedido">
+    <div id="lineas"></div>
+    <div class="row"><button id="bExp">Exportar CSV</button><button id="bCerrar">Cerrar pedido</button></div>
+  </div>
+</section>
+
+<section id="v-cat" hidden>
+  <div class="card">
+    <h2>Catálogo</h2>
+    <label class="btn pri" style="width:100%">Importar Excel o CSV<input type="file" id="fCat" accept=".csv,.txt,.xlsx,.xls"></label>
+    <div class="row"><button id="bProd">+ Producto</button><button id="bExpCat">Exportar CSV</button></div>
+  </div>
+  <div class="card"><input id="buscar" placeholder="Buscar nombre, código interno o de barra"><div id="prods"></div></div>
+</section>
+
+<section id="v-dat" hidden>
+  <div class="card"><h2>Respaldo</h2>
+    <p class="mut">Todo se guarda solo en este celular y navegador. Descarga un respaldo seguido: si borras los datos del navegador, se pierde.</p>
+    <div class="row"><button id="bResp">Descargar respaldo</button><label class="btn">Restaurar<input type="file" id="fResp" accept=".json"></label></div>
+  </div>
+  <div class="card"><h2>Pedidos cerrados</h2><div id="hist"></div></div>
+</section>
+</main>
+
+<nav><button data-v="rec" aria-current="true">Recepción</button><button data-v="cat">Catálogo</button><button data-v="dat">Datos</button></nav>
+<dialog id="dlg"></dialog>
+<div id="toast" role="status" hidden></div>
+
+<script src="https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+const KEY='recepcion-v1';
+const nuevoPedido=()=>({nombre:'',fecha:new Date().toISOString().slice(0,10),lineas:[]});
+let S={cat:{},ean:{},ped:nuevoPedido(),hist:[]};
+try{const g=JSON.parse(localStorage.getItem(KEY));if(g)S=g}catch(e){}
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){toast('⚠️ No se pudo guardar. Exporta un respaldo ahora.')}};
+const txt=v=>String(v??'').trim();
+const num=v=>{const n=parseInt(v,10);return n>0?n:0};
+const norm=s=>txt(s).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
+const has=(o,k)=>Object.prototype.hasOwnProperty.call(o,k);
+
+function el(tag,props,...kids){const e=Object.assign(document.createElement(tag),props);e.append(...kids.filter(k=>k!=null));return e}
+let tt;function toast(m){const t=$('toast');t.textContent=m;t.hidden=false;clearTimeout(tt);tt=setTimeout(()=>t.hidden=true,3200)}
+function beep(ok){try{const a=beep.a||(beep.a=new AudioContext()),o=a.createOscillator();o.frequency.value=ok?1200:300;o.connect(a.destination);o.start();o.stop(a.currentTime+(ok?.1:.35))}catch(e){}navigator.vibrate?.(ok?60:[120,60,120])}
+
+/* formulario en ventana */
+function ask(titulo,campos,extra){return new Promise(res=>{
+  const d=$('dlg'),inputs={};d.textContent='';
+  const f=el('form',{},el('h2',{textContent:titulo}));
+  for(const [k,label,val] of campos){inputs[k]=el('input',{value:val??''});f.append(el('label',{className:'mut'},label,inputs[k]))}
+  extra?.(f,inputs);
+  const no=el('button',{type:'button',textContent:'Cancelar'});
+  f.append(el('div',{className:'row'},no,el('button',{className:'pri',textContent:'Guardar'})));
+  let out=null;
+  no.onclick=()=>d.close();
+  f.onsubmit=e=>{e.preventDefault();out={};for(const k in inputs)out[k]=txt(inputs[k].value);d.close()};
+  d.onclose=()=>res(out);d.append(f);d.showModal();
+})}
+function confirmar(msg){return new Promise(res=>{
+  const d=$('dlg');d.textContent='';let r=false;
+  const no=el('button',{textContent:'No'}),si=el('button',{className:'pri',textContent:'Sí'});
+  no.onclick=()=>d.close();si.onclick=()=>{r=true;d.close()};
+  d.append(el('p',{textContent:msg}),el('div',{className:'row'},no,si));d.onclose=()=>res(r);d.showModal();
+})}
+
+/* pedido */
+function linea(codigo,nombre){
+  let l=S.ped.lineas.find(x=>codigo?x.codigo===codigo:!x.codigo&&norm(x.nombre)===norm(nombre));
+  if(!l){l={codigo,nombre:nombre||S.cat[codigo]?.nombre||codigo,esp:0,rec:0};S.ped.lineas.push(l)}
+  return l}
+const estado=l=>!l.esp?['bad','No facturado']:l.rec<l.esp?['warn',l.rec?'Faltan '+(l.esp-l.rec):'Pendiente']:l.rec>l.esp?['bad','Sobran '+(l.rec-l.esp)]:['ok','Completo ✓'];
+
+function render(){
+  const L=$('lineas');L.textContent='';
+  $('pedNom').value=S.ped.nombre;
+  $('resumen').textContent=S.ped.lineas.length?`${S.ped.lineas.filter(l=>l.esp&&l.rec===l.esp).length}/${S.ped.lineas.length} completas`:'';
+  if(!S.ped.lineas.length)L.append(el('p',{className:'mut',textContent:'Sin líneas todavía.'}));
+  for(const l of S.ped.lineas){
+    const [c,t]=estado(l);
+    const esp=el('input',{type:'number',min:0,value:l.esp,ariaLabel:'Facturado'}),rec=el('input',{type:'number',min:0,value:l.rec,ariaLabel:'Recibido'});
+    esp.onchange=()=>{l.esp=num(esp.value);save();render()};
+    rec.onchange=()=>{l.rec=num(rec.value);save();render()};
+    const ed=el('button',{textContent:'✎',ariaLabel:'Editar línea'});ed.onclick=()=>editarLinea(l);
+    L.append(el('div',{className:'item'},
+      el('div',{},el('strong',{textContent:l.nombre}),el('div',{className:'mut',textContent:'Cód. '+(l.codigo||'sin código')}),el('div',{className:c,textContent:t})),
+      el('label',{className:'mut'},'Fact.',esp),el('label',{className:'mut'},'Llegó',rec),ed));
+  }
+  renderCat();renderHist();
+}
+async function editarLinea(l){
+  const r=await ask('Editar línea',[['codigo','Código interno',l.codigo],['nombre','Producto',l.nombre]],f=>{
+    const b=el('button',{type:'button',textContent:'Eliminar línea'});
+    b.onclick=()=>{S.ped.lineas=S.ped.lineas.filter(x=>x!==l);save();$('dlg').close();render()};f.append(b)});
+  if(!r)return;Object.assign(l,r);save();render()}
+
+/* catálogo */
+function eansDe(cod){return Object.keys(S.ean).filter(e=>S.ean[e]===cod)}
+function renderCat(){
+  const P=$('prods'),q=norm($('buscar').value);P.textContent='';
+  const byCod={};for(const e in S.ean)(byCod[S.ean[e]]||=[]).push(e);
+  const all=Object.keys(S.cat).filter(c=>!q||norm(c+' '+S.cat[c].nombre+' '+(byCod[c]||[]).join(' ')).includes(q));
+  P.append(el('p',{className:'mut',textContent:`${all.length} productos`+(all.length>50?' (se muestran 50, usa el buscador)':'')}));
+  for(const c of all.slice(0,50)){
+    const b=el('button',{textContent:'✎',ariaLabel:'Editar producto'});b.onclick=()=>editarProducto(c);
+    P.append(el('div',{className:'item'},el('div',{},el('strong',{textContent:S.cat[c].nombre}),el('div',{className:'mut',textContent:`Cód. ${c} · Barras: ${(byCod[c]||[]).join(', ')||'ninguno'}`})),b));
+  }
+}
+async function editarProducto(cod){
+  const viejos=cod?eansDe(cod):[];
+  const r=await ask(cod?'Editar producto':'Producto nuevo',[...(cod?[]:[['codigo','Código interno','']]),['nombre','Nombre',S.cat[cod]?.nombre],['barras','Códigos de barra (separados por coma)',viejos.join(', ')]]);
+  if(!r)return;
+  const c=cod||r.codigo;if(!c)return toast('Falta el código interno');
+  if(!cod&&has(S.cat,c))return toast('Ese código interno ya existe');
+  S.cat[c]={nombre:r.nombre||c};viejos.forEach(e=>delete S.ean[e]);
+  r.barras.split(/[,;\s]+/).filter(Boolean).forEach(e=>S.ean[e]=c);
+  save();render()}
+
+/* lectura */
+async function asociar(code){
+  let elegido='';
+  const opciones=()=>{const m=new Map();S.ped.lineas.filter(l=>l.codigo).forEach(l=>m.set(l.codigo,l.nombre));Object.keys(S.cat).forEach(c=>m.has(c)||m.set(c,S.cat[c].nombre));return[...m]};
+  const r=await ask('Código nuevo: '+code,[['q','Busca el producto por nombre o código interno',''],['nombre','Si no aparece: nombre (deja arriba el código interno)','']],(f,i)=>{
+    const box=el('div',{});
+    const pintar=()=>{box.textContent='';const q=norm(i.q.value);
+      opciones().filter(([c,n])=>norm(c+' '+n).includes(q)).slice(0,6).forEach(([c,n])=>{
+        const b=el('button',{type:'button',textContent:`${n} (${c})`,className:c===elegido?'pri':''});b.style.width='100%';b.style.marginTop='6px';
+        b.onclick=()=>{elegido=c;pintar()};box.append(b)})};
+    i.q.oninput=()=>{elegido='';pintar()};i.q.parentElement.after(box);pintar()});
+  if(!r)return null;
+  const c=elegido||r.q;if(!c){toast('No se asoció: falta el código interno');return null}
+  if(!has(S.cat,c))S.cat[c]={nombre:r.nombre||S.ped.lineas.find(l=>l.codigo===c)?.nombre||c};
+  S.ean[code]=c;return c}
+
+let ocupado=false;
+async function leer(code){
+  code=txt(code);if(!code||ocupado||$('dlg').open)return;ocupado=true;
+  try{
+    let c=has(S.ean,code)?S.ean[code]:has(S.cat,code)||S.ped.lineas.some(l=>l.codigo===code)?code:null;
+    if(!c){beep(false);c=await asociar(code);if(!c)return}
+    const n=num($('iMult').value)||1,l=linea(c,S.cat[c]?.nombre);
+    l.rec+=n;$('iMult').value=1;save();render();beep(!!l.esp&&l.rec<=l.esp);
+    toast(`+${n} ${l.nombre} — ${estado(l)[1]}`);
+  }finally{ocupado=false}}
+
+const hints=new Map([[ZXingOk()?ZXing.DecodeHintType.TRY_HARDER:0,true]]);
+function ZXingOk(){return typeof ZXing!=='undefined'}
+const lector=ZXingOk()?new ZXing.MultiFormatReader():null;
+const canvas=document.createElement('canvas');
+let detector=null;
+(async()=>{try{if('BarcodeDetector' in window){const f=await BarcodeDetector.getSupportedFormats();const u=['ean_13','ean_8','upc_a','upc_e','code_128','code_39','itf','data_matrix','qr_code'].filter(x=>f.includes(x));if(u.length)detector=new BarcodeDetector({formats:u})}}catch(e){}})();
+async function decodificar(src,w,h){
+  const k=Math.min(1,1280/Math.max(w,h));canvas.width=w*k;canvas.height=h*k;
+  canvas.getContext('2d',{willReadFrequently:true}).drawImage(src,0,0,canvas.width,canvas.height);
+  if(detector){try{const r=await detector.detect(canvas);if(r[0])return r[0].rawValue}catch(e){}}
+  if(!lector)return null;
+  try{return lector.decode(new ZXing.BinaryBitmap(new ZXing.HybridBinarizer(new ZXing.HTMLCanvasElementLuminanceSource(canvas))),hints).getText()}catch(e){return null}}
+
+let stream=null,ultimo='',visto=0;
+function apagar(){stream?.getTracks().forEach(t=>t.stop());stream=null;$('vid').hidden=true;$('bCam').textContent='Abrir cámara'}
+$('bCam').onclick=async()=>{
+  if(stream)return apagar();
+  try{stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment',width:{ideal:1280}}})}
+  catch(e){return toast('Cámara en vivo no disponible aquí. Usa "Foto del código" o abre el enlace en Chrome o Safari.')}
+  const v=$('vid'),mio=stream;v.srcObject=stream;v.hidden=false;await v.play();$('bCam').textContent='Cerrar cámara';
+  while(stream===mio){
+    if(!ocupado&&!$('dlg').open&&v.videoWidth){
+      const c=await decodificar(v,v.videoWidth,v.videoHeight);
+      if(c&&stream===mio){const nuevo=c!==ultimo||Date.now()-visto>1500;ultimo=c;visto=Date.now();if(nuevo)await leer(c)}
+    }
+    await new Promise(r=>setTimeout(r,200));
+  }};
+const imagen=file=>new Promise((res,rej)=>{const i=new Image(),u=URL.createObjectURL(file);i.onload=()=>{URL.revokeObjectURL(u);res(i)};i.onerror=rej;i.src=u});
+$('fCod').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;
+  try{const i=await imagen(f),c=await decodificar(i,i.width,i.height);c?leer(c):toast('No pude leer el código. Acércate más, con luz y sin reflejo.')}catch(x){toast('No pude abrir la imagen')}};
+$('fMan').onsubmit=e=>{e.preventDefault();const v=$('iCod').value;$('iCod').value='';leer(v)};
+
+/* factura con IA */
+const sampleP=window.claude?.use?window.claude.use('sample'):Promise.resolve(null);
+async function achicar(f){const i=await imagen(f),k=Math.min(1,2000/Math.max(i.width,i.height)),c=el('canvas',{width:i.width*k,height:i.height*k});c.getContext('2d').drawImage(i,0,0,c.width,c.height);return new Promise(r=>c.toBlob(r,'image/jpeg',.85))}
+$('fFac').onchange=async e=>{
+  const files=[...e.target.files];e.target.value='';if(!files.length)return;
+  const msg=$('facMsg');
+  const sample=await sampleP;
+  if(!sample){msg.textContent=window.claude?'La lectura de facturas necesita sesión iniciada en Claude. Mientras, agrega las líneas a mano.':'La lectura de facturas solo funciona en la versión de Claude. Aquí agrega las líneas a mano.';return}
+  const ped=S.ped;let total=0,i=0;
+  try{
+    for(const f of files){
+      msg.textContent=`Leyendo página ${++i} de ${files.length}… puede tardar un poco.`;
+      const r=await sample.json('La imagen es una factura, guía de despacho o pantalla de sistema de una farmacia en Chile. Extrae SOLO las líneas de productos. Responde únicamente JSON: {"lineas":[{"codigo":"código del producto tal como aparece o vacío","nombre":"descripción","cantidad":entero}]}. En Chile el punto separa miles. No confundas cantidad con precio. No inventes: si un código no se lee, déjalo vacío; si la cantidad no se lee, pon 0.',{images:[await achicar(f)]});
+      if(S.ped!==ped)return;
+      for(const x of (r?.lineas||[])){
+        const cod=txt(x.codigo),nom=txt(x.nombre);if(!cod&&!nom)continue;
+        const c=has(S.ean,cod)?S.ean[cod]:cod;
+        linea(c,nom).esp+=num(x.cantidad);total++}
+      save();render();
+    }
+    msg.textContent=total?`Agregué ${total} líneas. Compáralas con el papel antes de escanear: la lectura puede equivocarse.`:'No encontré productos. Prueba con una foto más nítida.';
+  }catch(x){
+    msg.textContent=x?.code==='rate_limited'?'Llegaste al límite de uso por ahora. Intenta más tarde.':x?.code==='not_granted'?'No diste permiso para leer con Claude.':`No pude leer la página ${i}. Las anteriores quedaron cargadas.`;
+  }};
+
+/* exportar */
+const dlP=window.claude?.use?window.claude.use('downloads'):Promise.resolve(null);
+async function bajar(filename,data){
+  if(!window.claude){const u=URL.createObjectURL(new Blob([data])),x=el('a',{href:u,download:filename});document.body.append(x);x.click();x.remove();setTimeout(()=>URL.revokeObjectURL(u),5000);return}
+  const d=await dlP;
+  if(d){try{await d.save({filename,data})}catch(e){toast('No se descargó')}return}
+  try{await navigator.clipboard.writeText(data);toast('Copiado al portapapeles')}catch(e){toast('No se puede descargar desde aquí')}}
+const csv=rows=>'\ufeff'+rows.map(r=>r.map(v=>{let s=String(v);if(/^[=+\-@]/.test(s))s="'"+s;return'"'+s.replace(/"/g,'""')+'"'}).join(';')).join('\r\n');
+const csvPedido=p=>csv([['codigo_interno','producto','facturado','recibido','diferencia'],...p.lineas.map(l=>[l.codigo,l.nombre,l.esp,l.rec,String(l.rec-l.esp)])]);
+const nombreArch=p=>`pedido_${p.fecha}_${(p.nombre||'sin_numero').replace(/[^\p{L}\d-]+/gu,'_')}.csv`;
+$('bExp').onclick=()=>bajar(nombreArch(S.ped),csvPedido(S.ped));
+$('bExpCat').onclick=()=>bajar('catalogo.csv',csv([['codigo_interno','nombre','codigo_barra'],...Object.keys(S.cat).flatMap(c=>{const e=eansDe(c);return(e.length?e:['']).map(x=>[c,S.cat[c].nombre,x])})]));
+$('bResp').onclick=()=>bajar('respaldo_recepcion.json',JSON.stringify(S));
+$('fResp').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;
+  try{const d=JSON.parse(await f.text());if(!d.cat||!d.ean||!Array.isArray(d.ped?.lineas)||!Array.isArray(d.hist))throw 0;
+    if(await confirmar('¿Reemplazar todos los datos de este celular por el respaldo?')){S=d;save();render();toast('Respaldo restaurado')}}
+  catch(x){toast('Ese archivo no es un respaldo válido')}};
+
+/* importar catálogo */
+$('fCat').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;
+  try{
+    const buf=await f.arrayBuffer();let wb;
+    if(/\.(csv|txt)$/i.test(f.name)){let t=new TextDecoder().decode(buf);if(t.includes('\ufffd'))t=new TextDecoder('windows-1252').decode(buf);wb=XLSX.read(t,{type:'string',raw:true})}
+    else wb=XLSX.read(buf,{type:'array'});
+    const rows=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{header:1,raw:true,defval:''}).filter(r=>r.some(v=>txt(v)));
+    if(rows.length<2)return toast('El archivo no tiene datos');
+    const head=rows[0].map((h,i)=>txt(h)||'Columna '+(i+1));
+    const busca=re=>head.findIndex(h=>re.test(norm(h)));
+    let sel;
+    const r=await ask(`Importar ${rows.length-1} filas`,[],form=>{
+      const mk=(label,def,opc)=>{const s=el('select',{});if(opc)s.append(el('option',{value:-1,textContent:'(no tiene)'}));head.forEach((h,i)=>s.append(el('option',{value:i,textContent:`${h} (ej: ${txt(rows[1][i]).slice(0,20)})`})));s.value=def;form.append(el('label',{className:'mut'},label,s));return s};
+      const bar=busca(/barra|ean|gtin/);
+      let cod=busca(/interno|sku/);if(cod<0)cod=head.findIndex((h,i)=>i!==bar&&/cod/.test(norm(h)));
+      let nom=busca(/nombre|descrip|producto|glosa/);
+      sel={cod:mk('Columna del código interno',Math.max(cod,0)),nom:mk('Columna del nombre',nom<0?Math.min(1,head.length-1):nom),bar:mk('Columna del código de barra',bar,true)}});
+    if(!r)return;
+    let n=0;
+    for(const row of rows.slice(1)){
+      const c=txt(row[sel.cod.value]);if(!c)continue;
+      S.cat[c]={nombre:txt(row[sel.nom.value])||c};n++;
+      if(+sel.bar.value>=0)txt(row[sel.bar.value]).split(/[,;\s]+/).filter(Boolean).forEach(x=>S.ean[x]=c)}
+    save();render();toast(`Importadas ${n} filas`);
+  }catch(x){toast('No pude leer ese archivo')}};
+
+/* historial y navegación */
+function renderHist(){const H=$('hist');H.textContent='';
+  if(!S.hist.length)H.append(el('p',{className:'mut',textContent:'Ninguno todavía.'}));
+  for(const p of S.hist){const b=el('button',{textContent:'CSV'});b.onclick=()=>bajar(nombreArch(p),csvPedido(p));
+    H.append(el('div',{className:'item'},el('div',{},el('strong',{textContent:p.nombre||'Sin número'}),el('div',{className:'mut',textContent:`${p.fecha} · ${p.lineas.length} líneas · ${p.lineas.filter(l=>l.rec!==l.esp).length} con diferencia`})),b))}}
+$('pedNom').onchange=e=>{S.ped.nombre=txt(e.target.value);save()};
+$('buscar').oninput=renderCat;
+$('bProd').onclick=()=>editarProducto('');
+$('bManual').onclick=async()=>{const r=await ask('Nueva línea',[['codigo','Código interno',''],['nombre','Producto',''],['cant','Cantidad facturada','1']]);
+  if(!r||(!r.codigo&&!r.nombre))return;linea(r.codigo,r.nombre).esp+=num(r.cant);save();render()};
+$('bNuevo').onclick=async()=>{if(S.ped.lineas.length&&!await confirmar('¿Descartar el pedido actual sin guardarlo?'))return;S.ped=nuevoPedido();save();render()};
+$('bCerrar').onclick=async()=>{if(!S.ped.lineas.length)return toast('El pedido está vacío');
+  const dif=S.ped.lineas.filter(l=>l.rec!==l.esp).length;
+  if(!await confirmar(dif?`Hay ${dif} líneas con diferencia. ¿Cerrar igual?`:'Todo cuadra. ¿Cerrar pedido?'))return;
+  S.hist.unshift(S.ped);S.hist=S.hist.slice(0,60);S.ped=nuevoPedido();save();render()};
+document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{apagar();document.querySelectorAll('nav button').forEach(x=>x.setAttribute('aria-current',x===b));['rec','cat','dat'].forEach(v=>$('v-'+v).hidden=v!==b.dataset.v)});
+document.addEventListener('visibilitychange',()=>document.hidden&&apagar());
+render();
+</script>
+</body>
+</html>
