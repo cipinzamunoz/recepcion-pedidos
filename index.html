@@ -71,6 +71,10 @@ dialog::backdrop{background:#0008}
     <p class="mut">Todo se guarda solo en este celular y navegador. Descarga un respaldo seguido: si borras los datos del navegador, se pierde.</p>
     <div class="row"><button id="bResp">Descargar respaldo</button><label class="btn">Restaurar<input type="file" id="fResp" accept=".json"></label></div>
   </div>
+  <div class="card"><h2>Excel para contabilidad</h2>
+    <p class="mut">Incluye los pedidos cerrados: detalle y total por producto.</p>
+    <div class="row"><button class="pri" id="bXlsx">Descargar Excel</button></div>
+  </div>
   <div class="card"><h2>Pedidos cerrados</h2><div id="hist"></div></div>
 </section>
 </main>
@@ -271,6 +275,21 @@ $('fResp').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)
     if(await confirmar('¿Reemplazar todos los datos de este celular por el respaldo?')){S=d;save();render();toast('Respaldo restaurado')}}
   catch(x){toast('Ese archivo no es un respaldo válido')}};
 
+/* Excel */
+$('bXlsx').onclick=()=>{
+  if(!S.hist.length)return toast('Primero cierra un pedido');
+  if(typeof XLSX==='undefined')return toast('No cargó el generador de Excel. Revisa la conexión.');
+  const det=[['Fecha','Factura','Código interno','Producto','Facturado','Recibido','Diferencia']],tot=new Map();
+  for(const p of [...S.hist].reverse())for(const l of p.lineas){
+    det.push([p.fecha,p.nombre,l.codigo,l.nombre,l.esp,l.rec,l.rec-l.esp]);
+    const k=l.codigo||norm(l.nombre),t=tot.get(k)||[l.codigo,l.nombre,0,0,0];
+    t[2]+=l.esp;t[3]+=l.rec;t[4]+=l.rec-l.esp;tot.set(k,t)}
+  const wb=XLSX.utils.book_new();
+  const hoja=(nombre,filas,anchos)=>{const h=XLSX.utils.aoa_to_sheet(filas);h['!cols']=anchos.map(wch=>({wch}));h['!autofilter']={ref:h['!ref']};XLSX.utils.book_append_sheet(wb,h,nombre)};
+  hoja('Detalle',det,[12,16,16,40,11,11,11]);
+  hoja('Total por producto',[['Código interno','Producto','Facturado','Recibido','Diferencia'],...tot.values()],[16,40,11,11,11]);
+  bajar(`recepciones_${new Date().toLocaleDateString('en-CA')}.xlsx`,new Blob([XLSX.write(wb,{type:'array',bookType:'xlsx'})]))};
+
 /* importar catálogo */
 $('fCat').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;
   try{
@@ -311,7 +330,7 @@ $('bNuevo').onclick=async()=>{if(S.ped.lineas.length&&!await confirmar('¿Descar
 $('bCerrar').onclick=async()=>{if(!S.ped.lineas.length)return toast('El pedido está vacío');
   const dif=S.ped.lineas.filter(l=>l.rec!==l.esp).length;
   if(!await confirmar(dif?`Hay ${dif} líneas con diferencia. ¿Cerrar igual?`:'Todo cuadra. ¿Cerrar pedido?'))return;
-  S.hist.unshift(S.ped);S.hist=S.hist.slice(0,60);S.ped=nuevoPedido();save();render()};
+  S.hist.unshift(S.ped);S.hist=S.hist.slice(0,1000);S.ped=nuevoPedido();save();render()};
 document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{apagar();document.querySelectorAll('nav button').forEach(x=>x.setAttribute('aria-current',x===b));['rec','cat','dat'].forEach(v=>$('v-'+v).hidden=v!==b.dataset.v)});
 document.addEventListener('visibilitychange',()=>document.hidden&&apagar());
 render();
