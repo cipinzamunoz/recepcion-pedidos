@@ -29,6 +29,12 @@ nav button{flex:1;border:0}nav button[aria-current=true]{background:var(--ac);co
 dialog{border:1px solid var(--line);border-radius:14px;background:var(--card);color:var(--tx);width:min(94vw,520px);padding:14px;max-height:85vh}
 dialog::backdrop{background:#0008}
 #toast{position:fixed;left:12px;right:12px;bottom:72px;background:var(--tx);color:var(--bg);padding:10px 14px;border-radius:10px;text-align:center;z-index:9}
+body{background-image:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20width%3D%22160%22%20height%3D%22160%22%3E%3Cg%20fill%3D%22none%22%20stroke%3D%22%233a9c84%22%20stroke-width%3D%222.5%22%20opacity%3D%22.16%22%3E%3Cg%20transform%3D%22rotate%28-35%2040%2040%29%22%3E%3Crect%20x%3D%2218%22%20y%3D%2231%22%20width%3D%2244%22%20height%3D%2218%22%20rx%3D%229%22/%3E%3Cpath%20d%3D%22M40%2031v18%22/%3E%3C/g%3E%3Cpath%20d%3D%22M100%20100v30M106%20100v30M109%20100v30M116%20100v30M122%20100v30M125%20100v30M132%20100v30%22/%3E%3Ccircle%20cx%3D%22122%22%20cy%3D%2234%22%20r%3D%2211%22/%3E%3Cpath%20d%3D%22M115%2041l14-14M34%20108v18M25%20117h18%22/%3E%3C/g%3E%3C/svg%3E")}
+#fiesta{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;pointer-events:none;z-index:10}
+#fiesta div{background:var(--card);border:1px solid var(--line);border-radius:20px;padding:18px 26px;text-align:center;box-shadow:0 8px 30px #0005;font-weight:600}
+#fiesta svg{display:block;margin:0 auto 8px;animation:salto 1s ease-in-out infinite}
+.abierto{animation:abre 1.6s steps(1) infinite}.guino{opacity:0;animation:cierra 1.6s steps(1) infinite}
+@keyframes salto{50%{transform:translateY(-6px)}}@keyframes abre{55%{opacity:0}80%{opacity:1}}@keyframes cierra{55%{opacity:1}80%{opacity:0}}
 </style>
 </head>
 <body>
@@ -88,6 +94,14 @@ dialog::backdrop{background:#0008}
 <nav><button data-v="rec" aria-current="true">Recepción</button><button data-v="cat">Catálogo</button><button data-v="dat">Datos</button></nav>
 <dialog id="dlg"></dialog>
 <div id="toast" role="status" hidden></div>
+<div id="fiesta" role="status" hidden><div>
+<svg width="90" height="130" viewBox="0 0 90 130" aria-hidden="true">
+<path d="M10 65V40a35 35 0 0 1 70 0v25z" fill="#ff8a5c"/><path d="M10 65v25a35 35 0 0 0 70 0V65z" fill="#fff"/>
+<rect x="10" y="5" width="70" height="120" rx="35" fill="none" stroke="#15211d" stroke-width="4"/><path d="M10 65h70" stroke="#15211d" stroke-width="3"/>
+<circle cx="31" cy="81" r="6" fill="#15211d"/><circle class="abierto" cx="59" cy="81" r="6" fill="#15211d"/>
+<path class="guino" d="M52 83q7-9 14 0" fill="none" stroke="#15211d" stroke-width="4" stroke-linecap="round"/>
+<path d="M30 96q15 16 30 0" fill="none" stroke="#15211d" stroke-width="4" stroke-linecap="round"/></svg>
+<span id="fiestaMsg"></span></div></div>
 
 <script src="https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
@@ -312,6 +326,19 @@ if(!window.claude){
   addEventListener('online',enviar);setInterval(enviar,60000);enviar();
 }
 
+/* mascota al cerrar un pedido */
+const pausa=ms=>new Promise(r=>setTimeout(r,ms));
+let turno=0;
+async function festejo(){
+  const mio=++turno,f=$('fiesta'),m=$('fiestaMsg');f.hidden=false;
+  if(!window.claude&&nube.url){
+    m.textContent='Subiendo pedido…';clearTimeout(reloj);enviar();
+    const fin=Date.now()+10000;await pausa(1600);
+    while(enviando&&Date.now()<fin)await pausa(200);
+    m.textContent=nube.pend?'Guardado aquí. Se subirá luego.':'¡Listo! Pedido subido ✓';
+  }else m.textContent='¡Pedido guardado! ✓';
+  await pausa(2000);if(mio===turno)f.hidden=true}
+
 /* Excel */
 $('bXlsx').onclick=()=>{
   if(!S.hist.length)return toast('Primero cierra un pedido');
@@ -368,7 +395,7 @@ $('bNuevo').onclick=async()=>{if(!S.ped.lineas.length&&!S.ped.nombre)return toas
 $('bCerrar').onclick=async()=>{if(!S.ped.lineas.length)return toast('El pedido está vacío');
   const dif=S.ped.lineas.filter(l=>l.rec!==l.esp).length;
   if(!await confirmar(dif?`Hay ${dif} líneas con diferencia. ¿Cerrar igual?`:'Todo cuadra. ¿Cerrar pedido?'))return;
-  S.hist.unshift(S.ped);S.hist=S.hist.slice(0,1000);S.ped=nuevoPedido();save();render()};
+  S.hist.unshift(S.ped);S.hist=S.hist.slice(0,1000);S.ped=nuevoPedido();save();render();festejo()};
 document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{apagar();document.querySelectorAll('nav button').forEach(x=>x.setAttribute('aria-current',x===b));['rec','cat','dat'].forEach(v=>$('v-'+v).hidden=v!==b.dataset.v)});
 document.addEventListener('visibilitychange',()=>document.hidden&&apagar());
 render();
